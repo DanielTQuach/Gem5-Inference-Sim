@@ -1,2 +1,58 @@
 # Gem5-Inference-Sim
-for 247 project
+
+Course project setup for running [gem5](https://www.gem5.org/) 26.0. The scripts install Ubuntu 24.04 build packages, check out the gem5 commit this project was verified with, build an optimized x86 binary, and run the hello-world config.
+
+gem5 itself is not stored in this repo. The scripts clone it to `~/gem5`.
+
+Verified result: `./build/X86/gem5.opt configs/learning_gem5/part1/simple.py` prints `Hello world!` and writes `m5out/stats.txt` and `m5out/config.ini`. The pinned revision is `9d368896ce119c17e1289dcbb18f33624724b843` (`v26.0.0.0`).
+
+## Linux or Ubuntu on WSL
+
+Use Ubuntu 24.04. From this repo:
+
+```bash
+bash scripts/install-deps.sh
+bash scripts/build-and-test.sh
+```
+
+`install-deps.sh` asks for your sudo password. The first build takes roughly 15–40 minutes. If the linker runs out of memory, the script retries with fewer jobs.
+
+Run it again later:
+
+```bash
+cd ~/gem5
+./build/X86/gem5.opt configs/learning_gem5/part1/simple.py
+```
+
+Optional overrides:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GEM5_DIR` | `~/gem5` | Where gem5 is cloned |
+| `GEM5_REF` | `9d368896ce119c17e1289dcbb18f33624724b843` | Commit to build |
+| `JOBS` | up to 8 | `scons -j` parallelism |
+
+## Windows
+
+gem5 builds on Linux. On Windows, install WSL2 and Ubuntu 24.04 first.
+
+1. Open PowerShell as Administrator and run:
+
+   ```powershell
+   wsl --install -d Ubuntu-24.04
+   ```
+
+2. Reboot if Windows asks. On first launch, create a Linux username and password.
+3. From this repo, in a normal PowerShell window:
+
+   ```powershell
+   .\scripts\setup-windows.ps1
+   ```
+
+That script calls the same two bash scripts inside `Ubuntu-24.04`. Open the result with:
+
+```powershell
+wsl -d Ubuntu-24.04
+cd ~/gem5
+./build/X86/gem5.opt configs/learning_gem5/part1/simple.py
+```
