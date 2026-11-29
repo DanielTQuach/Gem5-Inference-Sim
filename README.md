@@ -56,3 +56,17 @@ wsl -d Ubuntu-24.04
 cd ~/gem5
 ./build/X86/gem5.opt configs/learning_gem5/part1/simple.py
 ```
+
+## Tiny MLP inference
+
+`configs/tiny_mlp.py` uses the same syscall-emulation board as gem5's matrix-multiply regression: one Timing x86 core at 3 GHz, no caches, and 512 MiB of simple memory. The guest is `workloads/tiny_mlp.c`, a static 8-8-4 network. The forward pass is two matrix-vector multiplies, a ReLU, and an argmax. With the weights in that file, the predicted class is 1.
+
+Build the guest inside Ubuntu, then run it under the x86 gem5 binary:
+
+```bash
+bash scripts/build-tiny-mlp.sh
+cd ~/gem5
+./build/X86/gem5.opt /path/to/Gem5-Inference-Sim/configs/tiny_mlp.py
+```
+
+The guest prints `class 1`. gem5 writes `m5out/stats.txt` with `simInsts`, `simTicks`, and the core's `numCycles`.
