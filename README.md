@@ -32,6 +32,28 @@ Optional overrides:
 | `GEM5_REF` | `9d368896ce119c17e1289dcbb18f33624724b843` | Commit to build |
 | `JOBS` | up to 8 | `scons -j` parallelism |
 
+## macOS
+
+gem5 builds on Linux. On a Mac, Docker Desktop runs the same Ubuntu scripts. The published image is `linux/amd64`. On Apple Silicon, Docker runs it under emulation, so leave that default on. The `gem5.opt` binary is a Linux executable, so later runs go through Docker too. The checkout stays on the Mac at `~/gem5`.
+
+1. Install and start [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+2. Set Docker's memory to at least 8 GB. 12 GB or more is safer when other apps are open. In Docker Desktop, open Settings, then Resources.
+3. From this repo:
+
+   ```bash
+   bash scripts/setup-mac.sh
+   ```
+
+The first build is slower under emulation than on Linux, often well past the 15–40 minutes above. `setup-mac.sh` defaults to `JOBS=4`. If the linker is killed, rerun with `JOBS=2`.
+
+Run it again later:
+
+```bash
+bash scripts/run-mac.sh
+```
+
+Extra arguments replace the default config path. `GEM5_DIR` is the same host checkout as on Linux. `GEM5_IMAGE` defaults to `ghcr.io/gem5/ubuntu-24.04_all-dependencies:v26-0`.
+
 ## Windows
 
 gem5 builds on Linux. On Windows, install WSL2 and Ubuntu 24.04 first.
