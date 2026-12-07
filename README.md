@@ -81,7 +81,7 @@ cd ~/gem5
 
 ## Tiny MLP inference
 
-`configs/tiny_mlp.py` is the baseline board for the sensitivity study. It runs in syscall emulation with one out-of-order x86 core at 2 GHz, private 32 KiB L1 instruction and data caches, a unified 256 KiB L2, a 64-byte cache line, and 2 GiB of single-channel DDR4-2400. The guest is `workloads/tiny_mlp.c`, a static 8-8-4 network built with `gcc -static -O2`. The forward pass is two matrix-vector multiplies, a ReLU, and an argmax. With the weights in that file, the predicted class is 1.
+`configs/tiny_mlp.py` is the baseline board for the sensitivity study. It runs in syscall emulation with one out-of-order x86 core at 2 GHz, private 32 KiB L1 instruction and data caches, a unified 256 KiB L2, a 64-byte cache line, and 2 GiB of single-channel DDR4-2400. The guest is `workloads/tiny_mlp.c`, a fully connected 128-64-10 network built with `gcc -static -O2`. The 8,832 FP32 weights occupy 35,328 bytes. The forward pass is two matrix-vector multiplies, a ReLU on the hidden layer, and an argmax. With the weight pattern in that file, the predicted class is 3.
 
 Build the guest inside Ubuntu, then run it under the x86 gem5 binary:
 
@@ -91,4 +91,4 @@ cd ~/gem5
 ./build/X86/gem5.opt /path/to/Gem5-Inference-Sim/configs/tiny_mlp.py
 ```
 
-The guest prints `class 1`. gem5 writes `m5out/stats.txt` with `simInsts`, `simTicks`, the core's `numCycles`, and the L1 and L2 cache statistics.
+The guest prints `128 64 10` and `class 3`. gem5 writes `m5out/stats.txt` with `simInsts`, `simTicks`, the core's `numCycles`, and the L1 and L2 cache statistics.
