@@ -1,37 +1,42 @@
 #include <stdio.h>
 
-/* 8 inputs, 8 hidden units, 4 classes.
- * W1 is the identity, so the hidden layer is ReLU(x).
- * Class 1 scores the first four hidden units, so this input predicts class 1.
+/* 128 inputs, 64 hidden units, 10 classes.
+ * Weights and biases are stored as FP32 and every element is read.
+ * N_w = (128 * 64) + (64 * 10) = 8832 weights, 35328 bytes.
+ * Each hidden unit matches two inputs, so ReLU(sum) is 2.
+ * Class 3 sums every hidden unit, so the predicted class is 3.
  */
 
-#define INPUTS 8
-#define HIDDEN 8
-#define CLASSES 4
+#define INPUTS 128
+#define HIDDEN 64
+#define CLASSES 10
 
-static const float input[INPUTS] = {1, 1, 1, 1, 0, 0, 0, 0};
+static float input[INPUTS];
+static float w1[HIDDEN][INPUTS];
+static float b1[HIDDEN];
+static float w2[CLASSES][HIDDEN];
+static float b2[CLASSES];
 
-static const float w1[HIDDEN][INPUTS] = {
-    {1, 0, 0, 0, 0, 0, 0, 0},
-    {0, 1, 0, 0, 0, 0, 0, 0},
-    {0, 0, 1, 0, 0, 0, 0, 0},
-    {0, 0, 0, 1, 0, 0, 0, 0},
-    {0, 0, 0, 0, 1, 0, 0, 0},
-    {0, 0, 0, 0, 0, 1, 0, 0},
-    {0, 0, 0, 0, 0, 0, 1, 0},
-    {0, 0, 0, 0, 0, 0, 0, 1},
-};
+static void init_network(void)
+{
+    for (int i = 0; i < INPUTS; i++) {
+        input[i] = 1.0f;
+    }
 
-static const float b1[HIDDEN] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for (int h = 0; h < HIDDEN; h++) {
+        b1[h] = 0.0f;
+        for (int i = 0; i < INPUTS; i++) {
+            w1[h][i] = (i % HIDDEN == h) ? 1.0f : 0.0f;
+        }
+    }
 
-static const float w2[CLASSES][HIDDEN] = {
-    {0, 0, 0, 0, 0, 0, 0, 0},
-    {1, 1, 1, 1, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0, 0, 0, 0},
-};
-
-static const float b2[CLASSES] = {0, 0, 0, 0};
+    for (int c = 0; c < CLASSES; c++) {
+        b2[c] = 0.0f;
+        for (int h = 0; h < HIDDEN; h++) {
+            w2[c][h] = (c == 3) ? 1.0f : 0.0f;
+        }
+    }
+}
 
 static float relu(float value)
 {
@@ -43,6 +48,8 @@ int main(void)
     float hidden[HIDDEN];
     float logits[CLASSES];
     int predicted = 0;
+
+    init_network();
 
     for (int h = 0; h < HIDDEN; h++) {
         float sum = b1[h];
@@ -63,6 +70,7 @@ int main(void)
         }
     }
 
+    printf("%d %d %d\n", INPUTS, HIDDEN, CLASSES);
     printf("class %d\n", predicted);
-    return 0;
+    return predicted == 3 ? 0 : 1;
 }
