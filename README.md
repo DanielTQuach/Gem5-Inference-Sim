@@ -81,7 +81,7 @@ cd ~/gem5
 
 ## Tiny MLP inference
 
-`configs/tiny_mlp.py` uses the same syscall-emulation board as gem5's matrix-multiply regression: one Timing x86 core at 3 GHz, no caches, and 512 MiB of simple memory. The guest is `workloads/tiny_mlp.c`, a static 8-8-4 network. The forward pass is two matrix-vector multiplies, a ReLU, and an argmax. With the weights in that file, the predicted class is 1.
+`configs/tiny_mlp.py` is the baseline board for the sensitivity study. It runs in syscall emulation with one out-of-order x86 core at 2 GHz, private 32 KiB L1 instruction and data caches, a unified 256 KiB L2, a 64-byte cache line, and 2 GiB of single-channel DDR4-2400. The guest is `workloads/tiny_mlp.c`, a static 8-8-4 network built with `gcc -static -O2`. The forward pass is two matrix-vector multiplies, a ReLU, and an argmax. With the weights in that file, the predicted class is 1.
 
 Build the guest inside Ubuntu, then run it under the x86 gem5 binary:
 
@@ -91,4 +91,4 @@ cd ~/gem5
 ./build/X86/gem5.opt /path/to/Gem5-Inference-Sim/configs/tiny_mlp.py
 ```
 
-The guest prints `class 1`. gem5 writes `m5out/stats.txt` with `simInsts`, `simTicks`, and the core's `numCycles`.
+The guest prints `class 1`. gem5 writes `m5out/stats.txt` with `simInsts`, `simTicks`, the core's `numCycles`, and the L1 and L2 cache statistics.
