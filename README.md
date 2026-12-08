@@ -162,3 +162,43 @@ L1D capacity has almost no effect on inference time.
 - INT8 runs about 6% faster than FP32 at every size because it moves a quarter of the weight bytes and executes fewer instructions. The precision has a larger effect than the cache capacity.
 
 Capacity matters little here because a matrix-vector multiply reads each weight once per inference, so a larger cache has no reuse to capture beyond the weights `init_network` just wrote. The whole-program stats also dilute the forward pass. The weight footprints do predict when L1D traffic drops, but for a single inference L1D capacity is not the bottleneck. Running many inferences in a loop, or measuring only the forward pass, would show whether keeping the weights resident pays off.
+
+## Physical register sensitivity
+
+This experiment varies the out-of-order physical register file and leaves the rest of the baseline board fixed: 32 KiB L1D, 32 KiB L1I, 256 KiB L2, one 2 GHz O3 core, and DDR4-2400. gem5's verified defaults are 256 integer and 256 floating-point physical registers. The sweep uses 64, 128, 256, and 512. Counts must be above the x86 architectural class size (38 integer, 48 floating-point); all four values are.
+
+Only one class changes at a time. The integer sweep holds floating-point registers at 256, and the floating-point sweep holds integer registers at 256. Both the FP32 and INT8 guests run, so a register-class change is not mixed with a precision change. The guest is still one forward pass.
+
+```bash
+bash scripts/run-register-sweep.sh
+python3 scripts/plot_register_sensitivity.py
+```
+
+Each run writes `stats.txt`, `config.ini`, and `run.log` to `results/register-sensitivity/<precision>_<class><count>/`. The plot script writes `summary.csv`, `cycles.png`, `ipc.png`, and `full_registers.png`. The charts and `summary.csv` from this run are in `docs/register-sensitivity/`.
+
+IPC is `simInsts / numCycles`. `fullRegistersEvents` counts rename stalls because no physical register was free. `ROBFullEvents` and `IQFullEvents` are recorded too; those structures are not changed in this sweep. gem5 omits a stall counter when it is zero, and the summary records that as 0.
+
+| Sweep | Precision | Registers | Cycles | IPC | Register stalls | ROB full | IQ full |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Integer | FP32 | 64 | 152,144 | 1.207 | 36,015 | 0 | 1,858 |
+| Integer | FP32 | 128 | 128,201 | 1.432 | 5,185 | 33 | 2,597 |
+| Integer | FP32 | 256 | 127,577 | 1.439 | 0 | 103 | 2,386 |
+| Integer | FP32 | 512 | 127,577 | 1.439 | 0 | 103 | 2,386 |
+| Integer | INT8 | 64 | 145,576 | 1.188 | 33,899 | 0 | 1,712 |
+| Integer | INT8 | 128 | 120,508 | 1.435 | 4,730 | 22 | 2,287 |
+| Integer | INT8 | 256 | 119,674 | 1.445 | 0 | 75 | 2,208 |
+| Integer | INT8 | 512 | 119,674 | 1.445 | 0 | 75 | 2,208 |
+| Floating-point | FP32 | 64 | 148,087 | 1.240 | 22,608 | 102 | 527 |
+| Floating-point | FP32 | 128 | 127,671 | 1.438 | 132 | 103 | 2,358 |
+| Floating-point | FP32 | 256 | 127,577 | 1.439 | 0 | 103 | 2,386 |
+| Floating-point | FP32 | 512 | 127,577 | 1.439 | 0 | 103 | 2,386 |
+| Floating-point | INT8 | 64 | 139,544 | 1.239 | 19,469 | 75 | 501 |
+| Floating-point | INT8 | 128 | 119,947 | 1.441 | 1,755 | 75 | 1,124 |
+| Floating-point | INT8 | 256 | 119,674 | 1.445 | 0 | 75 | 2,208 |
+| Floating-point | INT8 | 512 | 119,674 | 1.445 | 0 | 75 | 2,208 |
+
+![Execution cycles](docs/register-sensitivity/cycles.png)
+![IPC](docs/register-sensitivity/ipc.png)
+![Register-file full events](docs/register-sensitivity/full_registers.png)
+
+Reducing the register file to 64 causes tens of thousands of rename stalls and about 16–22% more cycles than the default. At 128, most of that loss is gone. 256 and 512 match exactly: IPC is flat and `fullRegistersEvents` is 0. Extra registers past the default do not reduce stalls or raise instruction-level parallelism. Rename still blocks on the issue queue a few thousand times at 256 and 512, so the issue queue, not the register file, is the structure that stays busy once registers are plentiful.

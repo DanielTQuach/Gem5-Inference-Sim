@@ -3,10 +3,12 @@
 The board is a 2 GHz core with private L1 instruction and data caches,
 a unified L2 cache, and 2 GiB of single-channel DDR4-2400.
 
-The L1 data cache size and the guest binary can be overridden:
+The L1 data cache size, guest binary, and physical register counts can be
+overridden. The register defaults are gem5's verified O3 values:
 
     gem5.opt -d <outdir> configs/tiny_mlp.py --l1d-size 16KiB \
-        --binary workloads/tiny_mlp_int8
+        --binary workloads/tiny_mlp_int8 \
+        --num-phys-int-regs 128 --num-phys-float-regs 256
 """
 
 import argparse
@@ -39,6 +41,18 @@ parser.add_argument(
     default="workloads/tiny_mlp",
     help="guest binary, relative to the repo root (default: workloads/tiny_mlp)",
 )
+parser.add_argument(
+    "--num-phys-int-regs",
+    type=int,
+    default=256,
+    help="physical integer registers (default: 256, gem5's O3 default)",
+)
+parser.add_argument(
+    "--num-phys-float-regs",
+    type=int,
+    default=256,
+    help="physical floating-point registers (default: 256, gem5's O3 default)",
+)
 args = parser.parse_args()
 
 binary_path = (repo / args.binary).resolve()
@@ -60,6 +74,12 @@ processor = SimpleProcessor(
     num_cores=1,
     clk_freq="2GHz",
 )
+
+# Defaults match BaseO3CPU. Only the register file changes in this study.
+for core in processor.get_cores():
+    cpu = core.get_simobject()
+    cpu.numPhysIntRegs = args.num_phys_int_regs
+    cpu.numPhysFloatRegs = args.num_phys_float_regs
 
 board = SimpleBoard(
     clk_freq="2GHz",
