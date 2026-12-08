@@ -2,8 +2,14 @@
 
 The board is a 2 GHz core with private L1 instruction and data caches,
 a unified L2 cache, and 2 GiB of single-channel DDR4-2400.
+
+The L1 data cache size and the guest binary can be overridden:
+
+    gem5.opt -d <outdir> configs/tiny_mlp.py --l1d-size 16KiB \
+        --binary workloads/tiny_mlp_int8
 """
 
+import argparse
 from pathlib import Path
 
 from gem5.components.boards.simple_board import SimpleBoard
@@ -21,12 +27,28 @@ from gem5.utils.requires import requires
 requires(isa_required=ISA.X86)
 
 repo = Path(__file__).resolve().parent.parent
-binary_path = repo / "workloads" / "tiny_mlp"
 
-# Sizes are the baseline point for later sensitivity sweeps.
+parser = argparse.ArgumentParser(description="Tiny MLP on an x86 O3 core.")
+parser.add_argument(
+    "--l1d-size",
+    default="32KiB",
+    help="L1 data cache capacity (default: 32KiB)",
+)
+parser.add_argument(
+    "--binary",
+    default="workloads/tiny_mlp",
+    help="guest binary, relative to the repo root (default: workloads/tiny_mlp)",
+)
+args = parser.parse_args()
+
+binary_path = (repo / args.binary).resolve()
+if not binary_path.is_file():
+    raise FileNotFoundError(f"Guest binary not found: {binary_path}")
+
+# L1I and L2 stay fixed; only the L1D size is swept.
 cache_hierarchy = PrivateL1SharedL2CacheHierarchy(
     l1i_size="32KiB",
-    l1d_size="32KiB",
+    l1d_size=args.l1d_size,
     l2_size="256KiB",
 )
 

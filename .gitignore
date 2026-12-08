@@ -1,3 +1,5 @@
 m5out/
 *.log
 workloads/tiny_mlp
+workloads/tiny_mlp_int8
+results/
