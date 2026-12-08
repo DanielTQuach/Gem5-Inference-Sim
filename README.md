@@ -92,3 +92,73 @@ cd ~/gem5
 ```
 
 The guest prints `128 64 10` and `class 3`. gem5 writes `m5out/stats.txt` with `simInsts`, `simTicks`, the core's `numCycles`, and the L1 and L2 cache statistics.
+
+The config accepts `--l1d-size` (default `32KiB`) and `--binary` (default `workloads/tiny_mlp`, relative to this repo). L1I, L2, memory, and the core stay fixed.
+
+## L1 data cache sensitivity
+
+This experiment varies the L1 data cache between 16 KiB, 32 KiB, and 64 KiB and leaves everything else at the baseline. It checks whether a larger L1D speeds up inference by sending fewer accesses to L2 and DRAM.
+
+It runs two guests with the same 128-64-10 network and weight pattern:
+
+| Guest | Source | Weights |
+| --- | --- | --- |
+| FP32 | `workloads/tiny_mlp.c` | 35,328 bytes (34.5 KiB) |
+| INT8 | `workloads/tiny_mlp_int8.c` | 8,832 bytes (8.6 KiB) |
+
+The INT8 guest uses `int8_t` inputs and weights, `int32_t` biases and accumulators, and requantizes the hidden layer to `int8_t`. Both guests print `class 3`. The FP32 weights are larger than the 16 KiB and 32 KiB caches and smaller than 64 KiB. The INT8 weights fit in all three.
+
+On Linux or WSL, from this repo:
+
+```bash
+bash scripts/build-tiny-mlp.sh
+bash scripts/run-cache-sweep.sh
+```
+
+On macOS, `run-cache-sweep.sh` builds the guests and runs gem5 inside the same Docker image as `run-mac.sh`. `PRECISIONS` (default `fp32 int8`), `L1D_SIZES` (default `16KiB 32KiB 64KiB`), `GEM5_DIR`, and `GEM5_IMAGE` override the defaults.
+
+Each run writes `stats.txt`, `config.ini`, and `run.log` to `results/cache-sensitivity/<precision>_l1d<size>/`. Plot them on the host with Python 3:
+
+```bash
+pip install matplotlib
+python3 scripts/plot_cache_sensitivity.py
+```
+
+That writes `summary.csv` and these charts to `results/cache-sensitivity/`:
+
+- `exec_time.png`: simulated time
+- `l1d_miss_rate.png`: L1D miss rate
+- `l2_accesses.png`: accesses that reach L2
+- `dram_reads.png`: memory controller read requests
+- `cpi.png`: cycles per instruction
+
+Dashed lines mark each precision's weight footprint on the cache-size axis.
+
+The stats cover the whole program: libc startup, `init_network`, and the forward pass. `init_network` writes every weight, so the cache is warm when inference starts. When the weights don't fit in L1D (FP32 at 16 KiB and 32 KiB), the forward pass should still show capacity misses. Isolating the forward pass with m5 work markers is left for later.
+
+### Results
+
+Measured with gem5 `v26.0.0.0` on the board above. The charts and `summary.csv` from this run are in `docs/cache-sensitivity/`.
+
+| Precision | L1D | Time (us) | Cycles | L1D misses | L1D miss rate | L2 accesses | DRAM reads | CPI |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| FP32 | 16 KiB | 63.73 | 127,452 | 845 | 1.98% | 2,892 | 2,259 | 0.694 |
+| FP32 | 32 KiB | 63.79 | 127,577 | 885 | 2.07% | 2,833 | 2,259 | 0.695 |
+| FP32 | 64 KiB | 63.57 | 127,140 | 699 | 1.64% | 2,263 | 2,261 | 0.692 |
+| INT8 | 16 KiB | 59.84 | 119,673 | 637 | 1.97% | 1,868 | 1,838 | 0.692 |
+| INT8 | 32 KiB | 59.84 | 119,674 | 627 | 1.94% | 1,865 | 1,840 | 0.692 |
+| INT8 | 64 KiB | 59.83 | 119,658 | 570 | 1.76% | 1,828 | 1,838 | 0.692 |
+
+![Execution time](docs/cache-sensitivity/exec_time.png)
+![Accesses reaching L2](docs/cache-sensitivity/l2_accesses.png)
+![L1D miss rate](docs/cache-sensitivity/l1d_miss_rate.png)
+
+L1D capacity has almost no effect on inference time.
+
+- FP32 is the only case where capacity changes the traffic, and only at 64 KiB, the one size that holds all 34.5 KiB of weights. From 16 KiB to 64 KiB, L1D misses fall 17% (845 to 699) and accesses reaching L2 fall 22% (2,892 to 2,263). Execution time improves by only 0.25%. At 16 KiB and 32 KiB the weights don't fit, and the two sizes perform the same.
+- INT8's 8.6 KiB of weights fit in every size, so its time stays at 59.8 us and its L2 accesses vary by about 2%.
+- DRAM reads don't change with L1D size. The 256 KiB L2 holds the whole working set, so DRAM sees only compulsory misses.
+- CPI stays at about 0.69 in every run. The out-of-order core hides the extra L2 latency.
+- INT8 runs about 6% faster than FP32 at every size because it moves a quarter of the weight bytes and executes fewer instructions. The precision has a larger effect than the cache capacity.
+
+Capacity matters little here because a matrix-vector multiply reads each weight once per inference, so a larger cache has no reuse to capture beyond the weights `init_network` just wrote. The whole-program stats also dilute the forward pass. The weight footprints do predict when L1D traffic drops, but for a single inference L1D capacity is not the bottleneck. Running many inferences in a loop, or measuring only the forward pass, would show whether keeping the weights resident pays off.
