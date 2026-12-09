@@ -259,3 +259,51 @@ INT8 is about 30% faster than FP32 on this board, and the speedup is not only fr
 - **Accuracy:** INT8 matches FP32's top-1 prediction on 30 of 32 samples. Logits stay close to the identity line, with a mean absolute error of 0.006 relative to an FP32 logit range of about 2.83.
 
 The reduced INT8 footprint clearly cuts cache traffic, but most of the runtime gain comes from executing a shorter, integer-heavy instruction stream. That matches the experiment's caution: differences in execution time should be read next to instruction counts and processor utilization, not attributed only to fewer memory accesses.
+
+## Hardware-software cache interaction
+
+This experiment asks whether numerical representation changes sensitivity to L1 data cache capacity. It runs the same FP32 and INT8 ROI guests from the precision comparison (`workloads/mlp_fp32.c`, `workloads/mlp_int8.c`: seeded parameters, batch 32, 10 iterations, m5ops around the inference loop) on the baseline board while sweeping L1D across 16 KiB, 32 KiB, and 64 KiB. L1I (32 KiB), L2 (256 KiB), physical registers (256/256), the O3 core, and DDR4-2400 stay fixed.
+
+The older one-shot `tiny_mlp*` L1D sweep in `docs/cache-sensitivity/` is a different workload and uses whole-program stats. This study reuses the precision guests so the hardware and software experiments are comparable.
+
+```bash
+bash scripts/build-precision-guests.sh
+bash scripts/run-hw-sw-cache.sh
+python3 scripts/plot_hw_sw_cache.py
+```
+
+Each run writes to `results/hw-sw-cache/<precision>_l1d<size>/`. The plot script uses the first stats dump (inference ROI) and writes `summary.csv`, `cycles.png`, `ipc.png`, `l1d_misses.png`, `l2_accesses.png`, and `sensitivity.png`. The sensitivity chart normalizes each precision to its own 16 KiB value so flatter curves mean less sensitivity to capacity. Override `PRECISIONS`, `L1D_SIZES`, `GEM5_DIR`, or `GEM5_IMAGE` as needed. On macOS the runner uses the same Docker path as `run-mac.sh`.
+
+### Results
+
+Measured with gem5 `v26.0.0.0`. Charts and `summary.csv` are in `docs/hw-sw-cache/`.
+
+| Precision | L1D | Time (us) | Cycles | Instructions | IPC | L1D misses | L2 accesses | DRAM reads |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| FP32 | 16 KiB | 1,586.18 | 3,172,354 | 10,154,461 | 3.201 | 29,733 | 190,994 | 28 |
+| FP32 | 32 KiB | 1,588.65 | 3,177,295 | 10,154,461 | 3.196 | 33,205 | 166,933 | 28 |
+| FP32 | 64 KiB | 1,570.83 | 3,141,659 | 10,154,461 | 3.232 | 15 | 32 | 28 |
+| INT8 | 16 KiB | 1,119.05 | 2,238,092 | 6,082,616 | 2.718 | 247 | 311 | 31 |
+| INT8 | 32 KiB | 1,118.54 | 2,237,081 | 6,082,616 | 2.719 | 35 | 149 | 31 |
+| INT8 | 64 KiB | 1,118.84 | 2,237,680 | 6,082,616 | 2.718 | 13 | 36 | 31 |
+
+Relative change from 16 KiB to 64 KiB (value @ 64 / value @ 16):
+
+| Precision | Cycles | L1D misses | L2 accesses |
+| --- | --- | --- | --- |
+| FP32 | 0.990 | 0.0005 | 0.0002 |
+| INT8 | 1.000 | 0.053 | 0.116 |
+
+![Execution cycles](docs/hw-sw-cache/cycles.png)
+![L1D misses](docs/hw-sw-cache/l1d_misses.png)
+![Accesses reaching L2](docs/hw-sw-cache/l2_accesses.png)
+![Sensitivity normalized to 16 KiB](docs/hw-sw-cache/sensitivity.png)
+
+INT8 is less sensitive to L1D capacity than FP32, especially for cache traffic.
+
+- **FP32 traffic is capacity-bound until 64 KiB.** Weights are 34.5 KiB, so they fit only in the largest L1D. From 16 KiB to 64 KiB, L1D misses fall from 29,733 to 15 and L2 accesses from 190,994 to 32. At 16 KiB and 32 KiB the working set still overflows; 32 KiB even records slightly more L1D misses than 16 KiB, while L2 accesses still drop a little.
+- **INT8 traffic is already small at 16 KiB.** Weights are 8.6 KiB and fit in every size. L1D misses are 247, 35, and 13; L2 accesses are 311, 149, and 36. Extra capacity still helps a bit, but the absolute counts stay tiny compared with FP32 below 64 KiB.
+- **Cycles barely move for either precision.** FP32 improves by about 1% from 16 KiB to 64 KiB (3.17 M to 3.14 M cycles). INT8 stays flat at about 2.24 M cycles. The out-of-order core and the 256 KiB L2 hide most of the remaining L1D latency, so capacity changes traffic much more than runtime.
+- **Instruction counts are unchanged across L1D sizes** (10.15 M for FP32, 6.08 M for INT8). The precision gap from the software comparison remains larger than any L1D effect: INT8 is about 30% fewer cycles than FP32 at every size.
+
+Reduced-precision weights occupy a smaller share of the cache, so INT8 gains little from growing L1D past 16 KiB. FP32 still needs 64 KiB before its L1D and L2 traffic collapse. The interaction shows up clearly in the memory hierarchy; it does not show up as a large cycle swing on this board.
