@@ -202,3 +202,60 @@ IPC is `simInsts / numCycles`. `fullRegistersEvents` counts rename stalls becaus
 ![Register-file full events](docs/register-sensitivity/full_registers.png)
 
 Reducing the register file to 64 causes tens of thousands of rename stalls and about 16–22% more cycles than the default. At 128, most of that loss is gone. 256 and 512 match exactly: IPC is flat and `fullRegistersEvents` is 0. Extra registers past the default do not reduce stalls or raise instruction-level parallelism. Rename still blocks on the issue queue a few thousand times at 256 and 512, so the issue queue, not the register file, is the structure that stays busy once registers are plentiful.
+
+## FP32 and INT8 comparison
+
+This software experiment compares the two numerical representations on the identical baseline board: 32 KiB L1D/L1I, 256 KiB L2, 256 integer and 256 floating-point physical registers, one 2 GHz O3 x86 core, and DDR4-2400. Both guests use the same 128-64-10 network, the same seeded pseudo-random parameters and input batch, and the same iteration count. The only intentional difference is the numerical representation.
+
+| Guest | Source | Weights | Measured work |
+| --- | --- | --- | --- |
+| FP32 | `workloads/mlp_fp32.c` | 35,328 bytes | `BATCH=32` samples × `ITERS=10` |
+| INT8 | `workloads/mlp_int8.c` | 8,832 bytes | same |
+
+Shared setup lives in `workloads/mlp_common.h`. An LCG with a fixed seed fills the FP32 weights, biases, and inputs. The INT8 guest quantizes during setup with symmetric per-tensor scales (`max|x| / 127`) for `w1`, `w2`, and the inputs. The hidden scale is calibrated from FP32 hidden activations over the batch. Biases are `int32` at the accumulator scale. The measured loop uses only integer and SIMD integer work; logits are dequantized only when printed.
+
+gem5 statistics are reset with `m5_reset_stats` just before the inference loop and dumped with `m5_dump_stats` just after, so the first stats dump is the region of interest. Setup, quantization, and output are not measured. A rebuild with `ITERS=1` produced one tenth of the ROI `simInsts` of `ITERS=10`, which confirms the bracket.
+
+```bash
+bash scripts/build-precision-guests.sh
+bash scripts/run-precision-comparison.sh
+python3 scripts/analyze_precision.py
+```
+
+`build-precision-guests.sh` builds gem5's `libm5.a` if needed, then links both guests against it. On macOS, `run-precision-comparison.sh` builds and runs inside the same Docker image as `run-mac.sh`. Override `BATCH`, `ITERS`, `GEM5_DIR`, or `GEM5_IMAGE` to change the defaults.
+
+Each run writes `stats.txt`, `config.ini`, and `run.log` to `results/precision-comparison/<precision>/`. The analyzer writes `comparison.csv`, `accuracy.csv`, and these charts:
+
+- `performance.png`: INT8 normalized to FP32 for cycles, runtime, instructions, IPC, L1D misses, and L2 accesses
+- `instruction_mix.png`: committed micro-op mix by class
+- `cache.png`: L1D, L2, and DRAM traffic
+- `logits.png`: INT8 vs FP32 logit scatter
+
+### Results
+
+Measured with gem5 `v26.0.0.0` on the board above. The charts and CSVs from this run are in `docs/precision-comparison/`.
+
+| Precision | Time (us) | Cycles | Instructions | IPC | L1D accesses | L1D misses | L2 accesses | DRAM reads |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| FP32 | 1,588.65 | 3,177,295 | 10,154,461 | 3.196 | 2,987,768 | 33,205 | 166,933 | 28 |
+| INT8 | 1,118.54 | 2,237,081 | 6,082,616 | 2.719 | 760,681 | 35 | 149 | 31 |
+
+Accuracy of INT8 relative to the FP32 reference (32 samples):
+
+| Top-1 agreement | Mean abs logit error | Max abs logit error | Error / FP32 logit range |
+| --- | --- | --- | --- |
+| 30 / 32 (93.8%) | 0.00634 | 0.0274 | 0.224% |
+
+![INT8 relative to FP32](docs/precision-comparison/performance.png)
+![Instruction mix](docs/precision-comparison/instruction_mix.png)
+![Cache and DRAM traffic](docs/precision-comparison/cache.png)
+![INT8 vs FP32 logits](docs/precision-comparison/logits.png)
+
+INT8 is about 30% faster than FP32 on this board, and the speedup is not only from reduced memory traffic.
+
+- **Instruction count:** INT8 commits 40% fewer instructions (6.08 M vs 10.15 M). The FP32 guest is dominated by SIMD float math (`SimdFloatAdd`, `SimdFloatMult`) plus float loads. The INT8 guest uses SIMD integer ops (`SimdAdd`, `SimdMult`, `SimdCvt`) and has no floating-point compute in the ROI. The committed-instruction totals above are ISA instructions; the mix chart counts micro-ops, so its bars sum higher.
+- **IPC:** INT8's IPC is lower (2.72 vs 3.20). The out-of-order core still finishes sooner because it has far less work to do. Interpreting runtime from memory traffic alone would miss this.
+- **Cache behavior:** INT8's 8.6 KiB weights fit in the 32 KiB L1D; FP32's 34.5 KiB do not. L1D misses drop from 33,205 to 35, and L2 accesses drop from 166,933 to 149. L1D accesses also fall by about 75% because each weight load moves one byte instead of four. DRAM reads stay near 30 for both: the 256 KiB L2 absorbs capacity misses once the working set is warm.
+- **Accuracy:** INT8 matches FP32's top-1 prediction on 30 of 32 samples. Logits stay close to the identity line, with a mean absolute error of 0.006 relative to an FP32 logit range of about 2.83.
+
+The reduced INT8 footprint clearly cuts cache traffic, but most of the runtime gain comes from executing a shorter, integer-heavy instruction stream. That matches the experiment's caution: differences in execution time should be read next to instruction counts and processor utilization, not attributed only to fewer memory accesses.

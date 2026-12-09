@@ -1,0 +1,2 @@
+samples,agree,top1_agreement,mean_abs_err,max_abs_err,rel_err,logit_range
+32,30,0.9375,0.006342678125000003,0.027412999999999965,0.002244510128410331,2.825863
