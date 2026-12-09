@@ -5,4 +5,7 @@ workloads/tiny_mlp
 workloads/tiny_mlp_int8
 workloads/mlp_fp32
 workloads/mlp_int8
+workloads/mlp_blocked_t0
+workloads/mlp_blocked_t8
+workloads/mlp_blocked_t16
 results/
