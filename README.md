@@ -95,6 +95,38 @@ The guest prints `128 64 10` and `class 3`. gem5 writes `m5out/stats.txt` with `
 
 The config accepts `--l1d-size` (default `32KiB`) and `--binary` (default `workloads/tiny_mlp`, relative to this repo). L1I, L2, memory, and the core stay fixed.
 
+## Live demo (≈12 min)
+
+For a talk-through of every experiment, start the demo from this repo in WSL or Linux (preferred over macOS Docker when running all five at once):
+
+```bash
+bash scripts/demo-experiments.sh
+```
+
+What it does:
+
+1. Queues all five gem5 experiment runners at start and keeps up to `MAX_PARALLEL` active (default **3**, one gem5 per experiment). When one finishes, the next queued experiment starts automatically—you do not type a list to free RAM. Override with `MAX_PARALLEL=2 bash scripts/demo-experiments.sh` if needed.
+2. Shows a **progress board** that **auto-refreshes every 5 seconds** with `done/total` runs, an ASCII bar, elapsed time, state (`queued` / `running` / `done` / `failed`), and the current `=== run ===` line. Override with `REFRESH_SECS=10` if you want it slower.
+3. Lets you press `1`–`5` anytime to **present charts** for that experiment (waits if it is still running or still queued). That key does not choose what to simulate next; the queue does. Press `s` to refresh immediately, `q` to quit.
+
+Example with `MAX_PARALLEL=3`: experiments 1–3 start; 4–5 show as `queued`. When 1 finishes, 4 starts; when 2 finishes, 5 starts; and so on until all five are done.
+
+| Key | Experiment | Gem5 runs (sequential inside) |
+| --- | --- | --- |
+| 1 | L1D cache sensitivity | 6 |
+| 2 | Physical register sensitivity | 16 |
+| 3 | FP32 vs INT8 comparison | 2 |
+| 4 | Hardware-software L1D interaction | 6 |
+| 5 | Cache blocking | 3 |
+
+Suggested timing:
+
+- **0:00** start the script; board appears while sims run.
+- **~0:00–2:00** overview talk; wall-clock sim time is about the longest experiment (~2 min), not the sum of all five.
+- **~2:00–12:00** press `1`–`5` and walk the charts.
+
+Background logs and PIDs land in `results/demo/`. Guests are built by the individual runners if missing. The demo picks a Python that has Matplotlib (WSL `python3`, or the Windows host `python.exe` from WSL). Chart windows need a display (WSLg helps on Windows); if no GUI is available it prints the PNG paths instead.
+
 ## L1 data cache sensitivity
 
 This experiment varies the L1 data cache between 16 KiB, 32 KiB, and 64 KiB and leaves everything else at the baseline. It checks whether a larger L1D speeds up inference by sending fewer accesses to L2 and DRAM.
