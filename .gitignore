@@ -1,5 +1,8 @@
 m5out/
 *.log
+__pycache__/
 workloads/tiny_mlp
 workloads/tiny_mlp_int8
+workloads/mlp_fp32
+workloads/mlp_int8
 results/
