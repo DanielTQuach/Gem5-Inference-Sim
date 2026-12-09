@@ -307,3 +307,55 @@ INT8 is less sensitive to L1D capacity than FP32, especially for cache traffic.
 - **Instruction counts are unchanged across L1D sizes** (10.15 M for FP32, 6.08 M for INT8). The precision gap from the software comparison remains larger than any L1D effect: INT8 is about 30% fewer cycles than FP32 at every size.
 
 Reduced-precision weights occupy a smaller share of the cache, so INT8 gains little from growing L1D past 16 KiB. FP32 still needs 64 KiB before its L1D and L2 traffic collapse. The interaction shows up clearly in the memory hierarchy; it does not show up as a large cycle swing on this board.
+
+## Cache blocking
+
+This optional software experiment compares unblocked batched FP32 inference with tiled matrix multiplies using 8×8 and 16×16 tiles on the baseline board (32 KiB L1D/L1I, 256 KiB L2, 256/256 registers, O3 at 2 GHz, DDR4-2400). The goal is to see whether better data reuse from blocking reduces execution time, using cache access and miss statistics alongside cycles.
+
+All three variants share [workloads/mlp_blocked.c](workloads/mlp_blocked.c) and the seeded model in `mlp_common.h`. Each layer is a batch GEMM over `BATCH=32` samples (`ITERS=10`), not a per-sample matrix-vector loop:
+
+| Variant | Binary | Layer-1 shape | Layer-2 shape |
+| --- | --- | --- | --- |
+| Unblocked (`TILE=0`) | `workloads/mlp_blocked_t0` | 32×128 @ 128×64 | 32×64 @ 64×10 |
+| Tile 8×8 | `workloads/mlp_blocked_t8` | same, blocked by 8 | same |
+| Tile 16×16 | `workloads/mlp_blocked_t16` | same, blocked by 16 | same (partial tile on 10 classes) |
+
+Tiled builds initialize the output with biases, then accumulate over K-panels so a weight tile and an input tile are reused before moving on. Outputs must match the unblocked reference within tolerance: 100% top-1 agreement and mean absolute logit error ≤ 1e-4. gem5 stats use the same m5ops ROI as the precision guests.
+
+```bash
+bash scripts/build-blocked-guests.sh
+bash scripts/run-cache-blocking.sh
+python3 scripts/plot_cache_blocking.py
+```
+
+Each run writes to `results/cache-blocking/{noblock,tile8,tile16}/`. The plot script checks accuracy, then writes `summary.csv`, `accuracy.csv`, `cycles.png`, and `cache.png`.
+
+### Results
+
+Measured with gem5 `v26.0.0.0`. Charts and CSVs are in `docs/cache-blocking/`.
+
+| Variant | Time (us) | Cycles | Instructions | IPC | L1D misses | L2 accesses | DRAM reads |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Unblocked | 1,627.84 | 3,255,679 | 10,167,777 | 3.123 | 30,502 | 168,910 | 157 |
+| Tile 8×8 | 2,047.55 | 4,095,103 | 14,105,167 | 3.444 | 37,990 | 44,366 | 179 |
+| Tile 16×16 | 1,806.92 | 3,613,840 | 11,930,147 | 3.301 | 84,502 | 27,136 | 172 |
+
+Accuracy vs unblocked (32 samples):
+
+| Variant | Top-1 agreement | Mean abs logit error | Max abs logit error |
+| --- | --- | --- | --- |
+| Tile 8×8 | 32 / 32 (100%) | 0 | 0 |
+| Tile 16×16 | 32 / 32 (100%) | 0 | 0 |
+
+![Execution cycles](docs/cache-blocking/cycles.png)
+![Cache and DRAM traffic](docs/cache-blocking/cache.png)
+
+Blocking improves reuse into L2, but it does not reduce execution time on this board.
+
+- **L2 traffic drops with tiling.** Accesses reaching L2 fall from 168,910 (unblocked) to 44,366 (8×8) and 27,136 (16×16). That is the expected reuse effect: a weight/input panel stays hot while several output tiles consume it.
+- **Cycles and instructions go the other way.** 8×8 is about 26% more cycles than unblocked; 16×16 is about 11% more. Instruction counts rise by 39% and 17%. Extra loop nesting and tile bookkeeping outweigh the L2 savings on a 2 GHz out-of-order core that already hides much of the L2 latency.
+- **L1D misses do not improve.** 8×8 is slightly worse than unblocked (37,990 vs 30,502). 16×16 is much worse (84,502). Larger tiles increase the working set touched inside the inner loops, so L1D pressure rises even as L2 traffic falls.
+- **IPC rises for the tiled builds**, but not enough to offset the extra instructions. DRAM reads stay near 160–180 for all three; the 256 KiB L2 still absorbs almost all capacity misses.
+- **Numerical results are bit-identical** to the unblocked reference for this seed and network, so the performance gap is not from different math—only from access order and control overhead.
+
+For this MLP size and baseline cache hierarchy, cache blocking is not a win. It demonstrates the tradeoff the proposal asked for: better data reuse at L2, measured against higher instruction count and worse L1D behavior, without a net reduction in execution time.
